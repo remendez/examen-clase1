@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Certificación IA - Registro Centralizado</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .option-card:hover:not(:disabled) { border-color: #3b82f6; background-color: #eff6ff; }
+        .selected { border-color: #2563eb !important; background-color: #dbeafe !important; }
+        .fade-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        th { text-align: left; padding: 12px; font-size: 0.75rem; color: #6b7280; text-transform: uppercase; border-bottom: 1px solid #e5e7eb; }
+        td { padding: 12px; font-size: 0.875rem; color: #374151; border-bottom: 1px solid #f3f4f6; }
+    </style>
+</head>
+<body class="bg-stone-100 min-h-screen p-4 pb-20">
+    <div class="max-w-3xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden mb-8">
+        
+        <!-- Header -->
+        <div class="bg-blue-900 p-6 text-white text-center">
+            <h1 class="text-2xl font-bold uppercase tracking-tight">Examen de Certificación IA</h1>
+            <p class="text-blue-200 text-sm">Registro de Operaciones y Seguridad</p>
+        </div>
+
+        <div id="main-container" class="p-8">
+            
+            <!-- Step 1: Login / Identificación -->
+            <div id="login-section" class="fade-in">
+                <h2 class="text-xl font-bold mb-4 text-stone-800">Identificación del Usuario</h2>
+                <p class="text-stone-600 mb-6">Ingrese su nombre completo para registrar su calificación en el sistema.</p>
+                <input type="text" id="user-name" placeholder="Ej: Pepito Pérez" class="w-full p-4 border-2 border-stone-200 rounded-xl mb-6 focus:border-blue-500 outline-none transition">
+                <button id="start-btn" onclick="startExam()" class="w-full bg-blue-600 text-white py-4 rounded-xl font-bold text-lg hover:bg-blue-700 transition">Ingresar al Examen</button>
+            </div>
+
+            <!-- Step 2: Quiz Area -->
+            <div id="quiz-section" class="hidden fade-in">
+                <div class="flex justify-between items-center mb-6">
+                    <span id="progress" class="text-xs font-bold text-stone-400 uppercase tracking-widest">Pregunta 1 de 5</span>
+                    <span id="user-badge" class="text-xs bg-blue-100 text-blue-800 px-3 py-1 rounded-full font-bold"></span>
+                </div>
+                <h2 id="question-text" class="text-xl font-bold mb-8 text-stone-800 leading-tight"></h2>
+                <div id="options-grid" class="space-y-4"></div>
+                <button id="next-btn" onclick="nextQuestion()" disabled class="w-full mt-8 bg-blue-600 text-white py-4 rounded-xl font-bold disabled:opacity-30 disabled:cursor-not-allowed transition">Siguiente</button>
+            </div>
+
+            <!-- Step 3: Final Results -->
+            <div id="result-section" class="hidden fade-in text-center py-6">
+                <div id="score-circle" class="w-24 h-24 rounded-full border-4 border-blue-600 flex items-center justify-center text-2xl font-bold mx-auto mb-4 text-blue-900">0%</div>
+                <h2 id="result-title" class="text-2xl font-bold mb-2"></h2>
+                <p id="result-text" class="text-stone-600 mb-8"></p>
+                
+                <div class="bg-stone-50 p-4 rounded-xl border border-stone-200 text-left mb-8">
+                    <h3 class="font-bold text-stone-800 mb-2 text-sm uppercase text-center">Tu resultado ha sido registrado</h3>
+                </div>
+                <button onclick="location.reload()" class="text-blue-600 font-bold text-sm hover:underline">Intentar de nuevo</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Panel de Administrador (Lista de Personas) -->
+    <div class="max-w-3xl mx-auto bg-white rounded-2xl shadow-lg overflow-hidden border border-stone-200">
+        <div class="bg-stone-800 p-4 text-white flex justify-between items-center">
+            <h2 class="font-bold text-sm uppercase tracking-wider">Panel de Resultados General</h2>
+            <span id="total-count" class="bg-stone-700 px-2 py-1 rounded text-xs">Cargando...</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full">
+                <thead>
+                    <tr>
+                        <th>Nombre del Empleado</th>
+                        <th>Fecha/Hora</th>
+                        <th>Resultado</th>
+                        <th>Estatus</th>
+                    </tr>
+                </thead>
+                <tbody id="admin-table-body">
+                    <tr>
+                        <td colspan="4" class="text-center py-8 text-stone-400">Esperando conexión con la base de datos...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Firebase Integration -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, onSnapshot, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        let currentUser = null;
+        let userName = "";
+        let authPromise = null;
+
+        const initAuth = async () => {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                return signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                return signInAnonymously(auth);
+            }
+        };
+
+        authPromise = initAuth();
+
+        onAuthStateChanged(auth, (u) => { 
+            currentUser = u;
+            if (u) {
+                setupAdminListener();
+            }
+        });
+
+        const quizData = [
+            { q: "¿Qué motor de Gemini es el más rápido para procesar 100 remisiones?", options: ["Pro", "Flash", "Deep Research"], correct: 1 },
+            { q: "¿Qué comando invoca archivos de Google Drive?", options: ["#Drive", "/Drive", "@Google Drive"], correct: 2 },
+            { q: "¿Quién es el responsable legal de un reporte generado por IA?", options: ["Google", "El empleado (Humano)", "Nadie"], correct: 1 },
+            { q: "¿Qué herramienta abre un editor lateral para documentos largos?", options: ["Voz", "Canvas", "Gems"], correct: 1 },
+            { q: "¿Qué debe hacer si la IA da un dato de pH incoherente?", options: ["Aceptarlo", "Borrar el chat", "Pedir cita de fuente oficial"], correct: 2 }
+        ];
+
+        let currentIdx = 0;
+        let score = 0;
+        let selected = null;
+
+        window.startExam = async () => {
+            userName = document.getElementById('user-name').value.trim();
+            if (!userName) return alert("Por favor, ingrese su nombre.");
+            await authPromise;
+            document.getElementById('login-section').classList.add('hidden');
+            document.getElementById('quiz-section').classList.remove('hidden');
+            document.getElementById('user-badge').innerText = userName;
+            showQuestion();
+        };
+
+        const showQuestion = () => {
+            const q = quizData[currentIdx];
+            document.getElementById('progress').innerText = `Pregunta ${currentIdx + 1} de ${quizData.length}`;
+            document.getElementById('question-text').innerText = q.q;
+            const grid = document.getElementById('options-grid');
+            grid.innerHTML = '';
+            q.options.forEach((opt, idx) => {
+                const b = document.createElement('button');
+                b.className = "option-card w-full p-4 border-2 border-stone-200 rounded-xl text-left transition font-medium text-stone-700";
+                b.innerText = opt;
+                b.onclick = () => {
+                    selected = idx;
+                    document.querySelectorAll('.option-card').forEach(card => card.classList.remove('selected'));
+                    b.classList.add('selected');
+                    document.getElementById('next-btn').disabled = false;
+                };
+                grid.appendChild(b);
+            });
+        };
+
+        window.nextQuestion = () => {
+            if (selected === quizData[currentIdx].correct) score++;
+            if (currentIdx < quizData.length - 1) {
+                currentIdx++;
+                selected = null;
+                document.getElementById('next-btn').disabled = true;
+                showQuestion();
+            } else {
+                finishExam();
+            }
+        };
+
+        const finishExam = async () => {
+            document.getElementById('quiz-section').classList.add('hidden');
+            document.getElementById('result-section').classList.remove('hidden');
+            const pct = Math.round((score / quizData.length) * 100);
+            document.getElementById('score-circle').innerText = `${pct}%`;
+            document.getElementById('result-title').innerText = pct >= 80 ? "¡Certificación Exitosa!" : "Necesitas Repasar";
+            
+            if (!currentUser) await authPromise;
+
+            try {
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'calificaciones'), {
+                    name: userName,
+                    score: score,
+                    total: quizData.length,
+                    percentage: pct,
+                    timestamp: serverTimestamp()
+                });
+            } catch (e) { console.error(e); }
+        };
+
+        const setupAdminListener = () => {
+            const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'calificaciones'));
+            onSnapshot(q, (snapshot) => {
+                const tbody = document.getElementById('admin-table-body');
+                const countBadge = document.getElementById('total-count');
+                const data = snapshot.docs.map(d => d.data());
+                
+                data.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
+                
+                countBadge.innerText = `${data.length} Registros`;
+                
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="text-center py-8 text-stone-400">No hay registros aún.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = data.map(item => {
+                    const date = item.timestamp ? new Date(item.timestamp.seconds * 1000).toLocaleString() : 'Reciente...';
+                    const passed = item.percentage >= 80;
+                    return `
+                        <tr class="fade-in">
+                            <td class="font-semibold">${item.name}</td>
+                            <td class="text-stone-500 text-xs">${date}</td>
+                            <td class="font-mono font-bold">${item.percentage}%</td>
+                            <td>
+                                <span class="px-2 py-1 rounded-full text-[10px] font-bold uppercase ${passed ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">
+                                    ${passed ? 'Aprobado' : 'Reprobado'}
+                                </span>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            });
+        };
+    </script>
+</body>
+</html>
